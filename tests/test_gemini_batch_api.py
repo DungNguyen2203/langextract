@@ -80,6 +80,40 @@ class TestGeminiBatchAPI(absltest.TestCase):
     self.mock_bucket = self.mock_storage_client.bucket.return_value
     self.mock_blob = self.mock_bucket.blob.return_value
 
+  def test_poll_completion_waits_for_paused_job_to_resume(self):
+    client = mock.create_autospec(genai.Client, instance=True)
+    paused = create_mock_batch_job(state=genai.types.JobState.JOB_STATE_PAUSED)
+    running = create_mock_batch_job(
+        state=genai.types.JobState.JOB_STATE_RUNNING
+    )
+    succeeded = create_mock_batch_job()
+    client.batches.get.side_effect = [paused, running, succeeded]
+
+    with mock.patch.object(gb.time, "sleep", autospec=True) as sleep:
+      result = gb._poll_completion(
+          client, paused, gb.BatchConfig(poll_interval=1)
+      )
+
+    self.assertIs(result, succeeded)
+    self.assertEqual(client.batches.get.call_count, 3)
+    self.assertEqual(sleep.call_count, 2)
+    client.batches.cancel.assert_not_called()
+
+  def test_poll_completion_does_not_return_a_paused_job_that_fails(self):
+    client = mock.create_autospec(genai.Client, instance=True)
+    paused = create_mock_batch_job(state=genai.types.JobState.JOB_STATE_PAUSED)
+    failed = create_mock_batch_job(state=genai.types.JobState.JOB_STATE_FAILED)
+    failed.error = None
+    client.batches.get.side_effect = [paused, failed]
+
+    with mock.patch.object(gb.time, "sleep", autospec=True):
+      with self.assertRaisesRegex(
+          core_exceptions.InferenceRuntimeError, "Batch job failed"
+      ):
+        gb._poll_completion(client, paused, gb.BatchConfig(poll_interval=1))
+
+    self.assertEqual(client.batches.get.call_count, 2)
+
   @mock.patch.object(genai, "Client", autospec=True)
   def test_batch_routing_vertex(self, mock_client_cls):
     """Test that batch API is used when enabled and threshold is met (Vertex)."""

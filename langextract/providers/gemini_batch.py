@@ -188,10 +188,8 @@ _TERMINAL_FAIL = frozenset({
     genai.types.JobState.JOB_STATE_CANCELLED,
     genai.types.JobState.JOB_STATE_EXPIRED,
 })
-_TERMINAL_OK = frozenset({
-    genai.types.JobState.JOB_STATE_SUCCEEDED,
-    genai.types.JobState.JOB_STATE_PAUSED,
-})
+# A paused job can be resumed and has not completed successfully yet.
+_TERMINAL_OK = frozenset({genai.types.JobState.JOB_STATE_SUCCEEDED})
 
 
 def _default_job_create_callback(job: Any) -> None:
